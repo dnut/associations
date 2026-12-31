@@ -1,4 +1,7 @@
 import csv
+from collections.abc import Mapping
+from contextlib import ExitStack
+from itertools import chain, tee
 import numpy as np
 
 
@@ -17,8 +20,10 @@ class Histogram():
 	def fix_head(self, head): return head
 	def fix_row(self, row): return row
 
-	def count(self):
-		""" Run through an entire CSV table and count the number for
+	def count(self, rows=None):
+		""" Count a CSV file, rows with a header, or a sequence of mappings.
+		When rows is supplied it takes precedence over table_filename.
+		Count the number for
 		every possible combination of all self.fields, saving counts
 		in a len(self.fields) dimensional numpy array.
 
@@ -54,9 +59,27 @@ class Histogram():
 		increased complexity of passing many variables back and forth,
 		which probably isn't worth it just to decrease LOC per method.
 		"""
-		with open(self.table_filename) as table_file:
-			table_csv = csv.reader(table_file)
-			head = self.fix_head(next(table_csv))
+		with ExitStack() as stack:
+			if rows is None:
+				table_file = stack.enter_context(open(self.table_filename))
+				table = csv.reader(table_file)
+			else:
+				table = iter(rows)
+
+			header = next(table, None)
+			if header is None:
+				raise ValueError('Table must include a header or a mapping')
+			if rows is not None:
+				if isinstance(header, Mapping):
+					keys = list(header)
+					table = ([entry.get(key) for key in keys] for entry in chain([header], table))
+					header = keys
+				else:
+					table = map(list, table)
+				# A generator cannot be rewound like a CSV file.
+				table, second_pass = tee(table)
+
+			head = self.fix_head(list(header))
 			indices = dict(
 				(name, i) for i, name in enumerate(head) if name in self.fields
 			)
@@ -64,10 +87,12 @@ class Histogram():
 			self.ordered_fields = [head[i] for i in loi]
 			values = [set() for i in loi]
 			# Count number of possibilities for each field to shape histogram
-			for row in table_csv:
-				self.fix_row(row)
+			for row in table:
+				row = self.fix_row(list(row) if rows is not None else row)
 				for i, j in enumerate(loi):
 					values[i].add(row[j])
+			self.valists = []
+			self.valdicts = []
 			valcount = []
 			for valset in values:
 				# 15% more efficient than comprehensions
@@ -76,11 +101,13 @@ class Histogram():
 				self.valdicts.append(
 					dict((value, i) for i, value in enumerate(valset))
 				)
-			# Go back to beginning to run back through file, counting this time.
-			table_file.seek(0)
-			next(table_csv)
+			if rows is None:
+				table_file.seek(0)
+				next(table)
+			else:
+				table = second_pass
 			self.histogram=np.zeros(valcount, dtype=np.int32)
-			for row in table_csv:
+			for row in table:
 				row = self.fix_row(row)
 				combo = tuple(
 					self.valdicts[i][row[j]] for i, j in enumerate(loi)

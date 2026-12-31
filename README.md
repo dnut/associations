@@ -48,6 +48,21 @@ This file contains the most generic procedures that do not belong in any created
 ## histogram.py - Histogram()
 The primary job of a ```Histogram()``` object is to traverse a CSV file and create a NumPy array with as many dimensions as fields we wish to record and to fill that array with the count for every possible occurrence. This is accomplished with the ```count()``` method. Access to the internal data structure is provided via the ```get()``` method.
 
+To count in-memory data instead, pass rows to `count`. The first row
+contains the column names. An iterable of dictionaries also works, using
+the first record's keys as columns and `None` for missing values.
+
+```python
+from associations import Histogram
+
+hist = Histogram(fields=['day', 'weather'])
+hist.count([['day', 'weather'], ['Mon', 'rain'], ['Tue', 'sun']])
+assert hist.get('Mon', 'rain') == 1
+```
+
+The two counting passes buffer in-memory rows, including generator input.
+Use the CSV filename for large tables to keep reading from disk.
+
 | Attribute            | Description |
 | -------------------- | ----------- |
 | ```fields```         | Table fields that we want to measure.|
